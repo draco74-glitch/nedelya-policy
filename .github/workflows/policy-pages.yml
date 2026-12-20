@@ -1,0 +1,63 @@
+name: policy-pages
+
+# Публикация privacy-страницы «Недельки» на GitHub Pages (S13.31 —
+# закрытие остатка P0-4). Консоли App Store, Google Play и RuStore
+# требуют публичный URL политики конфиденциальности и инструкции
+# удаления данных; серверной части у релиза нет, поэтому «сервером»
+# политики служит статическая страница.
+#
+# Источник правды — store/privacy/*.md (те же файлы, что проверяет
+# store_lint). Ворота и конвертация — tools/build_policy_site.py
+# (stdlib, без сторонних пакетов): заглушки «【…】» и редакционные
+# заметки рушат публикацию ДО деплоя (fail-closed) — страница с
+# незаполненным оператором не может ни разместиться, ни пройти
+# модерацию сторов. Страница собирается без JS и без внешних
+# запросов (стили и шрифты инлайн): «сбора нет» — принцип и самой
+# страницы политики.
+#
+# Запуск: push в main по путям ниже, либо вручную — Actions →
+# policy-pages → Run workflow.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'store/privacy/**'
+      - 'tools/build_policy_site.py'
+      - '.github/workflows/policy-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Pages — один слот: параллельные деплои не отменяют друг друга,
+# встают в очередь (официальный паттерн GitHub Actions for Pages).
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ворота публикации — fail-closed, заглушки запрещены
+        run: python3 tools/build_policy_site.py --check
+      - name: Сборка страницы (store/privacy → статический HTML)
+        run: python3 tools/build_policy_site.py --output site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
